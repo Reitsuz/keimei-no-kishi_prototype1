@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>啓明の試練 - Trials of Keimei</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Shippori+Mincho:wght@400;600;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --gold: #d4b475;
+      --gold-dim: #7a653c;
+      --hp-red: #8f1d1d;
+      --hp-bright: #c42b2b;
+      --stamina-green: #2d6a3e;
+      --stamina-bright: #419457;
+      --drain-yellow: #d9a73e;
+      --bg-dark: #070709;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-dark);
+      font-family: 'Shippori Mincho', 'Cinzel', serif;
+      color: #e8e0cf;
+    }
+
+    #game-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+    }
+
+    /* 周辺減光・映画的ビネット */
+    #vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 5;
+      background: radial-gradient(circle at center, transparent 52%, rgba(0, 0, 0, 0.72) 100%);
+    }
+
+    /* シネマスコープ黒帯（ムービー用） */
+    .letterbox {
+      position: fixed;
+      left: 0;
+      width: 100%;
+      height: 0;
+      background: #000;
+      z-index: 20;
+      transition: height 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+    #letterbox-top { top: 0; }
+    #letterbox-bottom { bottom: 0; }
+    body.cutscene .letterbox { height: 11vh; }
+
+    /* フェードスクリーン */
+    #fade-overlay {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 60;
+      transition: opacity 1.0s ease;
+    }
+
+    /* ===== タイトル画面 ===== */
+    #title-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(ellipse at center, rgba(18, 16, 24, 0.35) 0%, rgba(4, 4, 6, 0.92) 78%);
+      transition: opacity 1.2s ease, visibility 1.2s ease;
+    }
+    #title-screen.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .title-sub {
+      font-family: 'Cinzel', serif;
+      letter-spacing: 0.45em;
+      font-size: 0.95rem;
+      color: var(--gold);
+      opacity: 0.85;
+      margin-bottom: 0.6rem;
+      text-shadow: 0 0 12px rgba(212, 180, 117, 0.45);
+    }
+
+    .title-main {
+      font-size: clamp(2.8rem, 6.5vw, 5.2rem);
+      font-weight: 800;
+      letter-spacing: 0.28em;
+      color: #f3e7ce;
+      text-shadow:
+        0 0 24px rgba(212, 180, 117, 0.35),
+        0 6px 24px rgba(0, 0, 0, 0.95);
+      margin-bottom: 0.4rem;
+    }
+
+    .title-divider {
+      width: min(460px, 72vw);
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--gold), transparent);
+      margin: 1.2rem 0 2.6rem;
+    }
+
+    .menu-buttons {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      align-items: center;
+    }
+
+    .souls-btn {
+      position: relative;
+      min-width: 260px;
+      padding: 0.85rem 2.4rem;
+      background: rgba(10, 9, 12, 0.72);
+      border: 1px solid var(--gold-dim);
+      color: #ece1cb;
+      font-family: 'Shippori Mincho', serif;
+      font-size: 1.15rem;
+      letter-spacing: 0.25em;
+      cursor: pointer;
+      transition: all 0.28s ease;
+    }
+    .souls-btn::before, .souls-btn::after {
+      content: '';
+      position: absolute;
+      width: 8px;
+      height: 8px;
+      border: 1px solid var(--gold);
+      opacity: 0.5;
+      transition: all 0.28s ease;
+    }
+    .souls-btn::before { top: 4px; left: 4px; border-right: none; border-bottom: none; }
+    .souls-btn::after { bottom: 4px; right: 4px; border-left: none; border-top: none; }
+    .souls-btn:hover {
+      background: rgba(212, 180, 117, 0.14);
+      border-color: var(--gold);
+      color: #fff8ea;
+      box-shadow: 0 0 20px rgba(212, 180, 117, 0.22);
+      transform: scale(1.03);
+    }
+    .souls-btn:hover::before, .souls-btn:hover::after {
+      opacity: 1;
+      width: 12px;
+      height: 12px;
+    }
+
+    /* ===== 操作説明モーダル ===== */
+    #controls-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.78);
+    }
+    #controls-modal.open { display: flex; }
+    .modal-panel {
+      width: min(520px, 90vw);
+      padding: 2.2rem;
+      background: linear-gradient(180deg, rgba(20, 18, 22, 0.96), rgba(9, 8, 11, 0.98));
+      border: 1px solid var(--gold-dim);
+      box-shadow: 0 0 40px rgba(0, 0, 0, 0.9);
+    }
+    .modal-panel h2 {
+      text-align: center;
+      letter-spacing: 0.25em;
+      color: var(--gold);
+      margin-bottom: 1.4rem;
+      font-size: 1.4rem;
+    }
+    .control-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 0.55rem 0;
+      border-bottom: 1px solid rgba(212, 180, 117, 0.15);
+      font-size: 0.98rem;
+    }
+    .key-badge {
+      font-family: 'Cinzel', serif;
+      color: var(--gold);
+      font-weight: 600;
+    }
+
+    /* ===== HUD（左上：主人公） ===== */
+    #hud {
+      position: fixed;
+      inset: 0;
+      z-index: 15;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.6s ease;
+    }
+    #hud.visible { opacity: 1; }
+
+    #player-status {
+      position: absolute;
+      top: 24px;
+      left: 28px;
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+    }
+
+    .crest-box {
+      width: 56px;
+      height: 56px;
+      border: 1px solid var(--gold);
+      background: radial-gradient(circle, rgba(45, 78, 140, 0.55), rgba(8, 8, 12, 0.92));
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      box-shadow: inset 0 0 12px rgba(212, 180, 117, 0.25);
+    }
+    .crest-flask-count {
+      font-family: 'Cinzel', serif;
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: #8fd3ff;
+      text-shadow: 0 0 8px rgba(80, 180, 255, 0.8);
+    }
+    .crest-label {
+      font-size: 0.58rem;
+      color: var(--gold);
+      letter-spacing: 0.08em;
+    }
+
+    .bars-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 6px;
+    }
+
+    .bar-frame {
+      position: relative;
+      height: 14px;
+      width: 280px;
+      background: rgba(12, 10, 10, 0.88);
+      border: 1px solid var(--gold-dim);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+      overflow: hidden;
+    }
+    .bar-frame.stamina {
+      height: 10px;
+      width: 220px;
+    }
+    .bar-drain {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 100%;
+      width: 100%;
+      background: var(--drain-yellow);
+      transition: width 0.55s ease-out;
+    }
+    .bar-fill {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 100%;
+      width: 100%;
+      transition: width 0.12s linear;
+    }
+    #hp-fill {
+      background: linear-gradient(90deg, var(--hp-red), var(--hp-bright));
+      box-shadow: 0 0 8px rgba(196, 43, 43, 0.5);
+    }
+    #stamina-fill {
+      background: linear-gradient(90deg, var(--stamina-green), var(--stamina-bright));
+    }
+
+    /* ===== ステージ名（右上） ===== */
+    #stage-badge {
+      position: absolute;
+      top: 24px;
+      right: 28px;
+      text-align: right;
+    }
+    #stage-badge .stage-num {
+      font-family: 'Cinzel', serif;
+      font-size: 0.78rem;
+      letter-spacing: 0.25em;
+      color: var(--gold);
+    }
+    #stage-badge .stage-name {
+      font-size: 1.1rem;
+      letter-spacing: 0.18em;
+      color: #f0e6d2;
+      text-shadow: 0 2px 8px #000;
+    }
+
+    /* ===== ボスHPバー（下部中央） ===== */
+    #boss-hud {
+      position: absolute;
+      bottom: 42px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(760px, 84vw);
+      opacity: 0;
+      transition: opacity 0.6s ease;
+    }
+    #boss-hud.visible { opacity: 1; }
+
+    #boss-name {
+      font-size: 1.25rem;
+      letter-spacing: 0.22em;
+      margin-bottom: 6px;
+      padding-left: 4px;
+      color: #f5ebd6;
+      text-shadow: 0 2px 10px #000, 0 0 12px rgba(212, 180, 117, 0.35);
+    }
+    .boss-bar-frame {
+      position: relative;
+      width: 100%;
+      height: 16px;
+      background: rgba(8, 6, 6, 0.9);
+      border: 1px solid var(--gold);
+      box-shadow: 0 0 18px rgba(0, 0, 0, 0.95);
+      overflow: hidden;
+    }
+    #boss-hp-drain {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      background: var(--drain-yellow);
+      transition: width 0.6s ease-out;
+    }
+    #boss-hp-fill {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      background: linear-gradient(90deg, #5e0f0f, #b82525, #8f1d1d);
+      transition: width 0.1s linear;
+    }
+
+    /* ===== インタラクト表示 ===== */
+    #interact-prompt {
+      position: fixed;
+      bottom: 145px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 0.55rem 1.8rem;
+      background: rgba(10, 9, 12, 0.82);
+      border-top: 1px solid var(--gold-dim);
+      border-bottom: 1px solid var(--gold-dim);
+      color: #f3e8d0;
+      letter-spacing: 0.2em;
+      font-size: 1rem;
+      z-index: 25;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+    #interact-prompt.visible { opacity: 1; }
+
+    /* ===== セリフ・字幕ボックス（水泡の精・ムービー） ===== */
+    #dialogue-box {
+      position: fixed;
+      bottom: 13vh;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(760px, 88vw);
+      padding: 1.2rem 2rem;
+      background: linear-gradient(90deg, transparent, rgba(6, 6, 10, 0.88) 15%, rgba(6, 6, 10, 0.88) 85%, transparent);
+      border-top: 1px solid rgba(212, 180, 117, 0.35);
+      border-bottom: 1px solid rgba(212, 180, 117, 0.35);
+      text-align: center;
+      z-index: 30;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.45s ease;
+    }
+    #dialogue-box.visible { opacity: 1; }
+    #dialogue-speaker {
+      font-size: 0.9rem;
+      letter-spacing: 0.28em;
+      color: #7cc8ff;
+      margin-bottom: 0.45rem;
+    }
+    #dialogue-text {
+      font-size: 1.12rem;
+      line-height: 1.7;
+      letter-spacing: 0.08em;
+      color: #f4ece0;
+    }
+
+    /* ===== 死亡・討伐・エリア名バナー ===== */
+    #center-banner {
+      position: fixed;
+      inset: 0;
+      z-index: 35;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.0);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.7s ease, background 0.7s ease;
+    }
+    #center-banner.visible {
+      opacity: 1;
+      background: rgba(0, 0, 0, 0.55);
+    }
+    #banner-main {
+      font-family: 'Cinzel', 'Shippori Mincho', serif;
+      font-size: clamp(2.6rem, 6vw, 4.8rem);
+      letter-spacing: 0.28em;
+      text-transform: uppercase;
+      text-shadow: 0 0 28px rgba(0, 0, 0, 0.95);
+    }
+    #banner-main.died {
+      color: #a81c1c;
+      text-shadow: 0 0 24px rgba(168, 28, 28, 0.75);
+    }
+    #banner-main.victory {
+      color: #e6c675;
+      text-shadow: 0 0 24px rgba(230, 198, 117, 0.75);
+    }
+    #banner-sub {
+      margin-top: 0.5rem;
+      font-size: 1.2rem;
+      letter-spacing: 0.35em;
+      color: #e8e0cf;
+    }
+
+    /* スキップ案内 */
+    #skip-hint {
+      position: fixed;
+      right: 28px;
+      bottom: 3vh;
+      z-index: 32;
+      font-size: 0.85rem;
+      letter-spacing: 0.18em;
+      color: rgba(255, 255, 255, 0.65);
+      display: none;
+    }
+    body.cutscene #skip-hint { display: block; }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+  <div id="vignette"></div>
+  <div id="letterbox-top" class="letterbox"></div>
+  <div id="letterbox-bottom" class="letterbox"></div>
+  <div id="fade-overlay"></div>
+
+  <!-- タイトル画面 -->
+  <div id="title-screen">
+    <div class="title-sub">TRIALS OF KEIMEI</div>
+    <h1 class="title-main">啓明の試練</h1>
+    <div class="title-divider"></div>
+    <div class="menu-buttons">
+      <button id="btn-start" class="souls-btn">はじめる</button>
+      <button id="btn-controls" class="souls-btn">操作説明</button>
+    </div>
+  </div>
+
+  <!-- 操作説明モーダル -->
+  <div id="controls-modal">
+    <div class="modal-panel">
+      <h2>操作説明</h2>
+      <div class="control-row"><span>移動</span><span class="key-badge">WASD / 矢印キー</span></div>
+      <div class="control-row"><span>弱攻撃</span><span class="key-badge">左クリック / J</span></div>
+      <div class="control-row"><span>強攻撃</span><span class="key-badge">右クリック / K</span></div>
+      <div class="control-row"><span>ローリング回避（無敵）</span><span class="key-badge">Shift / Space</span></div>
+      <div class="control-row"><span>盾ガード</span><span class="key-badge">F / L</span></div>
+      <div class="control-row"><span>回復（水泡の雫）</span><span class="key-badge">E</span></div>
+      <div class="control-row"><span>扉を調べる / 進む</span><span class="key-badge">R</span></div>
+      <div class="control-row"><span>ムービーをスキップ</span><span class="key-badge">Enter</span></div>
+      <div style="text-align:center; margin-top:1.6rem;">
+        <button id="btn-close-controls" class="souls-btn" style="min-width:160px;">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div id="player-status">
+      <div class="crest-box">
+        <div id="flask-count" class="crest-flask-count">5</div>
+        <div class="crest-label">水泡の雫</div>
+      </div>
+      <div class="bars-wrap">
+        <div class="bar-frame">
+          <div id="hp-drain" class="bar-drain"></div>
+          <div id="hp-fill" class="bar-fill"></div>
+        </div>
+        <div class="bar-frame stamina">
+          <div id="stamina-drain" class="bar-drain"></div>
+          <div id="stamina-fill" class="bar-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="stage-badge">
+      <div id="stage-num" class="stage-num">STAGE 0</div>
+      <div id="stage-name" class="stage-name">水泡の祭壇</div>
+    </div>
+
+    <div id="boss-hud">
+      <div id="boss-name"></div>
+      <div class="boss-bar-frame">
+        <div id="boss-hp-drain"></div>
+        <div id="boss-hp-fill"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="interact-prompt">R : 扉を開ける</div>
+
+  <div id="dialogue-box">
+    <div id="dialogue-speaker">水泡の精</div>
+    <div id="dialogue-text"></div>
+  </div>
+
+  <div id="center-banner">
+    <div id="banner-main"></div>
+    <div id="banner-sub"></div>
+  </div>
+
+  <div id="skip-hint">Enter : スキップ</div>
+
+  <!-- Three.js 本体 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <!-- 各モジュール（これから1ファイルずつ作成） -->
+  <script src="stage.js"></script>
+  <script src="chara.js"></script>
+  <script src="move.js"></script>
+  <script src="anime.js"></script>
+  <script src="boss1.js"></script>
+  <script src="boss2.js"></script>
+  <script src="boss3.js"></script>
+  <script src="boss4.js"></script>
+  <script src="boss5.js"></script>
+  <script src="boss6.js"></script>
+
+  <!-- メインコントローラー -->
+  <script>
+    const Game = {
+      state: 'TITLE', // TITLE, OPENING, PLAYING, CUTSCENE, ENDING, DEAD
+      stageIndex: 0,
+      defeatedBoss6: false,
+      scene: null,
+      camera: null,
+      renderer: null,
+      clock: null,
+      keys: {},
+      player: null,
+      currentBoss: null,
+      stageGroup: null,
+      doorMesh: null,
+      bubbleSpirit: null,
+      titleAngle: 0,
+
+      // UI参照
+      ui: {
+        titleScreen: document.getElementById('title-screen'),
+        controlsModal: document.getElementById('controls-modal'),
+        hud: document.getElementById('hud'),
+        hpFill: document.getElementById('hp-fill'),
+        hpDrain: document.getElementById('hp-drain'),
+        staminaFill: document.getElementById('stamina-fill'),
+        staminaDrain: document.getElementById('stamina-drain'),
+        flaskCount: document.getElementById('flask-count'),
+        stageNum: document.getElementById('stage-num'),
+        stageName: document.getElementById('stage-name'),
+        bossHud: document.getElementById('boss-hud'),
+        bossName: document.getElementById('boss-name'),
+        bossHpFill: document.getElementById('boss-hp-fill'),
+        bossHpDrain: document.getElementById('boss-hp-drain'),
+        interactPrompt: document.getElementById('interact-prompt'),
+        dialogueBox: document.getElementById('dialogue-box'),
+        dialogueSpeaker: document.getElementById('dialogue-speaker'),
+        dialogueText: document.getElementById('dialogue-text'),
+        centerBanner: document.getElementById('center-banner'),
+        bannerMain: document.getElementById('banner-main'),
+        bannerSub: document.getElementById('banner-sub'),
+        fadeOverlay: document.getElementById('fade-overlay')
+      },
+
+      init() {
+        const canvas = document.getElementById('game-canvas');
+        this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        this.renderer.shadowMap.enabled = true;
+        this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 1.05;
+
+        this.scene = new THREE.Scene();
+        this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 800);
+        this.camera.position.set(0, 12, 26);
+
+        this.clock = new THREE.Clock();
+
+        this.bindEvents();
+        this.loadStage(0);
+        this.animate();
+      },
+
+      bindEvents() {
+        window.addEventListener('resize', () => {
+          this.camera.aspect = window.innerWidth / window.innerHeight;
+          this.camera.updateProjectionMatrix();
+          this.renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        window.addEventListener('keydown', (e) => {
+          this.keys[e.code] = true;
+          if (this.state === 'CUTSCENE' && e.code === 'Enter') {
+            if (window.Anime && window.Anime.skip) window.Anime.skip();
+          }
+          if (this.state === 'PLAYING') {
+            if (e.code === 'KeyE') this.tryHeal();
+            if (e.code === 'KeyJ') this.tryAttack('light');
+            if (e.code === 'KeyK') this.tryAttack('heavy');
+            if (e.code === 'ShiftLeft' || e.code === 'Space') this.tryRoll();
+            if (e.code === 'KeyR') this.tryInteractDoor();
+          }
+        });
+
+        window.addEventListener('keyup', (e) => {
+          this.keys[e.code] = false;
+        });
+
+        window.addEventListener('mousedown', (e) => {
+          if (this.state !== 'PLAYING') return;
+          if (e.button === 0) this.tryAttack('light');
+          if (e.button === 2) this.tryAttack('heavy');
+        });
+        window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+        document.getElementById('btn-start').addEventListener('click', () => this.startNewGame());
+        document.getElementById('btn-controls').addEventListener('click', () => {
+          this.ui.controlsModal.classList.add('open');
+        });
+        document.getElementById('btn-close-controls').addEventListener('click', () => {
+          this.ui.controlsModal.classList.remove('open');
+        });
+      },
+
+      startNewGame() {
+        this.ui.titleScreen.classList.add('hidden');
+        this.defeatedBoss6 = false;
+        this.stageIndex = 0;
+        this.loadStage(0);
+        if (this.player) this.player.reset();
+        this.updatePlayerHUD();
+
+        if (window.Anime && window.Anime.playOpening) {
+          this.state = 'CUTSCENE';
+          document.body.classList.add('cutscene');
+          window.Anime.playOpening(this, () => {
+            document.body.classList.remove('cutscene');
+            this.state = 'PLAYING';
+            this.ui.hud.classList.add('visible');
+          });
+        } else {
+          this.state = 'PLAYING';
+          this.ui.hud.classList.add('visible');
+        }
+      },
+
+      returnToTitle() {
+        this.fade(1, 800, () => {
+          this.ui.hud.classList.remove('visible');
+          this.ui.bossHud.classList.remove('visible');
+          this.ui.dialogueBox.classList.remove('visible');
+          this.ui.centerBanner.classList.remove('visible');
+          document.body.classList.remove('cutscene');
+          this.state = 'TITLE';
+          this.stageIndex = 0;
+          this.defeatedBoss6 = false;
+          this.loadStage(0);
+          this.ui.titleScreen.classList.remove('hidden');
+          this.fade(0, 800);
+        });
+      },
+
+      loadStage(index) {
+        this.stageIndex = index;
+        // 既存クリア
+        while (this.scene.children.length > 0) {
+          this.scene.remove(this.scene.children[0]);
+        }
+        this.currentBoss = null;
+        this.doorMesh = null;
+        this.bubbleSpirit = null;
+        this.ui.bossHud.classList.remove('visible');
+
+        const stageNames = [
+          '水泡の祭壇',
+          '雷鳴の荒野',
+          '疾風の竹林',
+          '正義の白亜宮殿',
+          '獄炎の溶岩洞',
+          '氷獄の凍てつく谷',
+          '絶望の神殿'
+        ];
+        this.ui.stageNum.textContent = `STAGE ${index}`;
+        this.ui.stageName.textContent = stageNames[index] || '未知の領域';
+
+        // ステージ生成（stage.js）
+        if (window.StageBuilder && window.StageBuilder.build) {
+          const built = window.StageBuilder.build(this.scene, index);
+          this.stageGroup = built.group;
+          this.doorMesh = built.door || null;
+          this.bubbleSpirit = built.bubbleSpirit || null;
+        } else {
+          // 仮の床とライト（他ファイル未作成時でも表示可能にする）
+          const floor = new THREE.Mesh(
+            new THREE.PlaneGeometry(300, 300),
+            new THREE.MeshStandardMaterial({ color: 0x222228, roughness: 0.9 })
+          );
+          floor.rotation.x = -Math.PI / 2;
+          floor.receiveShadow = true;
+          this.scene.add(floor);
+          this.scene.add(new THREE.AmbientLight(0x8899bb, 0.7));
+          const dir = new THREE.DirectionalLight(0xffe8c2, 1.0);
+          dir.position.set(30, 60, 40);
+          this.scene.add(dir);
+          this.scene.fog = new THREE.FogExp2(0x0b0b12, 0.008);
+        }
+
+        // 主人公生成（chara.js）
+        if (window.Chara && window.Chara.createPlayer) {
+          this.player = window.Chara.createPlayer(this.scene);
+          this.player.mesh.position.set(0, 0, 28);
+        }
+
+        // ボス生成（boss1.js 〜 boss6.js）
+        const bossFactory = window[`Boss${index}`];
+        if (index >= 1 && index <= 6 && bossFactory && bossFactory.create) {
+          this.currentBoss = bossFactory.create(this.scene);
+          this.showBossHUD(this.currentBoss.name, this.currentBoss.hp, this.currentBoss.maxHp);
+        }
+      },
+
+      tryAttack(type) {
+        if (!this.player || !window.Move) return;
+        window.Move.playerAttack(this.player, type, this);
+      },
+
+      tryRoll() {
+        if (!this.player || !window.Move) return;
+        window.Move.playerRoll(this.player, this.keys);
+      },
+
+      tryHeal() {
+        if (!this.player) return;
+        if (this.player.flasks > 0 && this.player.hp < this.player.maxHp) {
+          this.player.flasks--;
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + 45);
+          this.updatePlayerHUD();
+        }
+      },
+
+      tryInteractDoor() {
+        if (!this.doorMesh || !this.doorMesh.visible || !this.player) return;
+        const dist = this.player.mesh.position.distanceTo(this.doorMesh.position);
+        if (dist < 10) {
+          if (this.stageIndex === 0 && this.defeatedBoss6) {
+            // 水泡の精を殺さずに扉を開ける → 調和の終焉エンド
+            this.triggerEnding('MERCY');
+          } else {
+            this.fade(1, 600, () => {
+              this.loadStage(this.stageIndex + 1);
+              this.fade(0, 600);
+            });
+          }
+        }
+      },
+
+      onBossDefeated() {
+        this.showBanner('victory', 'VICTORY ACHIEVED', '討伐完了', 3200);
+        this.ui.bossHud.classList.remove('visible');
+        if (this.doorMesh) this.doorMesh.visible = true;
+
+        if (this.stageIndex === 6) {
+          this.defeatedBoss6 = true;
+          // 絶望の神討伐後は最初の水泡の精の祭壇へ戻る
+          setTimeout(() => {
+            this.fade(1, 900, () => {
+              this.loadStage(0);
+              this.showDialogue('水泡の精', '……よくぞ、絶望の神を討ち果たした。さあ、私を斬るか、そのまま扉へ進むか……選べ。', 5000);
+              this.fade(0, 900);
+            });
+          }, 3400);
+        }
+      },
+
+      onPlayerDeath() {
+        this.state = 'DEAD';
+        this.showBanner('died', 'YOU DIED', '絶望に飲まれた', 3600);
+        setTimeout(() => {
+          this.fade(1, 900, () => {
+            this.loadStage(this.stageIndex);
+            if (this.player) this.player.reset();
+            this.updatePlayerHUD();
+            this.state = 'PLAYING';
+            this.fade(0, 900);
+          });
+        }, 3800);
+      },
+
+      triggerEnding(type) {
+        this.state = 'ENDING';
+        document.body.classList.add('cutscene');
+        this.ui.hud.classList.remove('visible');
+        if (window.Anime && window.Anime.playEnding) {
+          window.Anime.playEnding(this, type, () => this.returnToTitle());
+        } else {
+          this.showBanner('victory', type === 'KILL' ? '孤高の啓明' : '調和の終焉', 'THE END', 4500);
+          setTimeout(() => this.returnToTitle(), 4800);
+        }
+      },
+
+      updatePlayerHUD() {
+        if (!this.player) return;
+        const hpPct = Math.max(0, (this.player.hp / this.player.maxHp) * 100);
+        const stPct = Math.max(0, (this.player.stamina / this.player.maxStamina) * 100);
+        this.ui.hpFill.style.width = `${hpPct}%`;
+        this.ui.hpDrain.style.width = `${hpPct}%`;
+        this.ui.staminaFill.style.width = `${stPct}%`;
+        this.ui.staminaDrain.style.width = `${stPct}%`;
+        this.ui.flaskCount.textContent = this.player.flasks;
+      },
+
+      showBossHUD(name, hp, maxHp) {
+        this.ui.bossName.textContent = name;
+        const pct = Math.max(0, (hp / maxHp) * 100);
+        this.ui.bossHpFill.style.width = `${pct}%`;
+        this.ui.bossHpDrain.style.width = `${pct}%`;
+        this.ui.bossHud.classList.add('visible');
+      },
+
+      showDialogue(speaker, text, duration = 0) {
+        this.ui.dialogueSpeaker.textContent = speaker;
+        this.ui.dialogueText.textContent = text;
+        this.ui.dialogueBox.classList.add('visible');
+        if (duration > 0) {
+          setTimeout(() => this.ui.dialogueBox.classList.remove('visible'), duration);
+        }
+      },
+
+      hideDialogue() {
+        this.ui.dialogueBox.classList.remove('visible');
+      },
+
+      showBanner(kind, mainText, subText, duration = 3000) {
+        this.ui.bannerMain.className = kind;
+        this.ui.bannerMain.textContent = mainText;
+        this.ui.bannerSub.textContent = subText;
+        this.ui.centerBanner.classList.add('visible');
+        if (duration > 0) {
+          setTimeout(() => this.ui.centerBanner.classList.remove('visible'), duration);
+        }
+      },
+
+      fade(targetOpacity, durationMs = 800, callback) {
+        this.ui.fadeOverlay.style.transition = `opacity ${durationMs}ms ease`;
+        this.ui.fadeOverlay.style.opacity = targetOpacity;
+        if (callback) setTimeout(callback, durationMs);
+      },
+
+      updateCamera(dt) {
+        if (this.state === 'TITLE') {
+          this.titleAngle += dt * 0.14;
+          this.camera.position.set(Math.sin(this.titleAngle) * 32, 14, Math.cos(this.titleAngle) * 32);
+          this.camera.lookAt(0, 3, 0);
+          return;
+        }
+        if (this.state === 'PLAYING' && this.player) {
+          const p = this.player.mesh.position;
+          const targetCam = new THREE.Vector3(p.x, p.y + 8.5, p.z + 15.5);
+          this.camera.position.lerp(targetCam, 0.1);
+          this.camera.lookAt(p.x, p.y + 2.2, p.z);
+        }
+      },
+
+      animate() {
+        requestAnimationFrame(() => this.animate());
+        const dt = Math.min(this.clock.getDelta(), 0.05);
+
+        if (window.StageBuilder && window.StageBuilder.update) {
+          window.StageBuilder.update(dt, this.stageIndex);
+        }
+
+        if (this.state === 'PLAYING') {
+          if (this.player && window.Move) {
+            window.Move.updatePlayer(this.player, this.keys, dt, this);
+            this.updatePlayerHUD();
+          }
+          if (this.currentBoss && this.currentBoss.update) {
+            this.currentBoss.update(dt, this.player, this);
+            this.showBossHUD(this.currentBoss.name, this.currentBoss.hp, this.currentBoss.maxHp);
+          }
+          if (this.doorMesh && this.doorMesh.visible && this.player) {
+            const d = this.player.mesh.position.distanceTo(this.doorMesh.position);
+            this.ui.interactPrompt.classList.toggle('visible', d < 10);
+          } else {
+            this.ui.interactPrompt.classList.remove('visible');
+          }
+        }
+
+        this.updateCamera(dt);
+        this.renderer.render(this.scene, this.camera);
+      }
+    };
+
+    window.Game = Game;
+    window.addEventListener('DOMContentLoaded', () => Game.init());
+  </script>
+</body>
+</html>
