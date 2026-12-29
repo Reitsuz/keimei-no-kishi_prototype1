@@ -464,15 +464,12 @@
     }
     body.cutscene #skip-hint { display: block; }
 
-    /* ===== モバイル／タッチ操作UI（PCでは非表示） ===== */
+    /* ===== スマホボタン（判定なし・常に表示） ===== */
     #mobile-controls {
       position: fixed;
       inset: 0;
-      z-index: 28;
+      z-index: 45;
       pointer-events: none;
-      display: none;
-    }
-    body.is-mobile #mobile-controls.active {
       display: block;
     }
     #mobile-stick-zone {
@@ -505,7 +502,7 @@
       border-radius: 50%;
       pointer-events: auto;
       touch-action: none;
-      background: rgba(12, 10, 14, 0.72);
+      background: rgba(12, 10, 14, 0.78);
       border: 1px solid var(--gold);
       color: #f3e8d0;
       font-family: 'Shippori Mincho', 'Cinzel', serif;
@@ -524,46 +521,6 @@
     #m-btn-guard { right: 28px; bottom: 118px; width: 56px; height: 56px; }
     #m-btn-heal  { right: 176px; bottom: 48px; width: 48px; height: 48px; }
     #m-btn-door  { right: 176px; bottom: 110px; width: 48px; height: 48px; }
-    #mobile-camera-pad {
-      position: fixed;
-      left: 172px;
-      right: 238px;
-      top: 78px;
-      bottom: 175px;
-      pointer-events: auto;
-      touch-action: none;
-      display: none;
-    }
-    #mobile-controls.ui-open #mobile-camera-pad {
-      display: block;
-    }
-    #mobile-controls:not(.ui-open) #mobile-stick-zone,
-    #mobile-controls:not(.ui-open) .mobile-btn {
-      display: none;
-    }
-    #m-btn-ui-toggle {
-      position: fixed;
-      right: 24px;
-      bottom: 196px;
-      width: 68px;
-      height: 36px;
-      border-radius: 18px;
-      pointer-events: auto;
-      touch-action: none;
-      background: rgba(12, 10, 14, 0.82);
-      border: 1px solid var(--gold);
-      color: #f3e8d0;
-      font-family: 'Shippori Mincho', 'Cinzel', serif;
-      font-size: 0.72rem;
-      letter-spacing: 0.08em;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      z-index: 29;
-    }
-    body.is-mobile #m-btn-ui-toggle.active {
-      display: flex;
-    }
   </style>
 </head>
 <body>
@@ -649,10 +606,8 @@
 
   <div id="skip-hint">Enter : スキップ</div>
 
-  <!-- モバイル操作UI -->
-  <button id="m-btn-ui-toggle" type="button">操作UI</button>
-  <div id="mobile-controls" class="ui-open">
-    <div id="mobile-camera-pad"></div>
+  <!-- スマホボタン（常時表示） -->
+  <div id="mobile-controls">
     <div id="mobile-stick-zone"><div id="mobile-stick-knob"></div></div>
     <button id="m-btn-light" class="mobile-btn" type="button">弱</button>
     <button id="m-btn-heavy" class="mobile-btn" type="button">強</button>
@@ -665,11 +620,12 @@
   <!-- Three.js 本体 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 
-  <!-- 各モジュール（これから1ファイルずつ作成） -->
+  <!-- 各モジュール -->
   <script src="stage.js"></script>
   <script src="chara.js"></script>
   <script src="move.js"></script>
   <script src="anime.js"></script>
+  <script src="camera.js"></script>
   <script src="boss1.js"></script>
   <script src="boss2.js"></script>
   <script src="boss3.js"></script>
@@ -680,7 +636,7 @@
   <!-- メインコントローラー -->
   <script>
     const Game = {
-      state: 'TITLE', // TITLE, OPENING, PLAYING, CUTSCENE, ENDING, DEAD
+      state: 'TITLE',
       stageIndex: 0,
       defeatedBoss6: false,
       scene: null,
@@ -694,11 +650,7 @@
       doorMesh: null,
       bubbleSpirit: null,
       titleAngle: 0,
-      cameraYaw: 0,
-      cameraPitch: 0.42,
-      mobileUiOpen: true,
 
-      // UI参照
       ui: {
         titleScreen: document.getElementById('title-screen'),
         controlsModal: document.getElementById('controls-modal'),
@@ -742,89 +694,18 @@
 
         this.bindEvents();
         this.initMobileControls();
+        if (window.CameraCtrl && window.CameraCtrl.init) {
+          window.CameraCtrl.init(this);
+        }
         this.loadStage(0);
         this.animate();
       },
 
-      isMobileDevice() {
-        return (
-          window.matchMedia('(pointer: coarse)').matches ||
-          'ontouchstart' in window ||
-          navigator.maxTouchPoints > 0 ||
-          /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
-        );
-      },
-
       initMobileControls() {
-        const mobileEl = document.getElementById('mobile-controls');
-        if (!mobileEl) return;
-
-        const toggleBtn = document.getElementById('m-btn-ui-toggle');
-        const syncVisibility = () => {
-          const mobile = this.isMobileDevice();
-          const show = mobile && this.state === 'PLAYING';
-          document.body.classList.toggle('is-mobile', mobile);
-          mobileEl.classList.toggle('active', show);
-          mobileEl.classList.toggle('ui-open', this.mobileUiOpen);
-          if (toggleBtn) {
-            toggleBtn.classList.toggle('active', show);
-            toggleBtn.textContent = this.mobileUiOpen ? 'UI隠す' : '操作UI';
-          }
-        };
-        this._syncMobileVisibility = syncVisibility;
-        syncVisibility();
-
-        if (toggleBtn) {
-          toggleBtn.addEventListener('touchstart', (e) => {
-            e.preventDefault();
-            this.mobileUiOpen = !this.mobileUiOpen;
-            syncVisibility();
-          }, { passive: false });
-          toggleBtn.addEventListener('click', () => {
-            this.mobileUiOpen = !this.mobileUiOpen;
-            syncVisibility();
-          });
-        }
-
-        if (!this.isMobileDevice()) return;
-
-        // カメラドラッグ操作（中央エリア）
-        const cameraPad = document.getElementById('mobile-camera-pad');
-        let lookId = null;
-        let lastX = 0;
-        let lastY = 0;
-        if (cameraPad) {
-          cameraPad.addEventListener('touchstart', (e) => {
-            e.preventDefault();
-            const t = e.changedTouches[0];
-            lookId = t.identifier;
-            lastX = t.clientX;
-            lastY = t.clientY;
-          }, { passive: false });
-          cameraPad.addEventListener('touchmove', (e) => {
-            e.preventDefault();
-            if (lookId === null) return;
-            for (const t of e.changedTouches) {
-              if (t.identifier !== lookId) continue;
-              const dx = t.clientX - lastX;
-              const dy = t.clientY - lastY;
-              lastX = t.clientX;
-              lastY = t.clientY;
-              this.cameraYaw -= dx * 0.007;
-              this.cameraPitch = Math.max(0.12, Math.min(1.15, this.cameraPitch + dy * 0.005));
-            }
-          }, { passive: false });
-          const clearLook = (e) => {
-            for (const t of e.changedTouches) {
-              if (t.identifier === lookId) lookId = null;
-            }
-          };
-          cameraPad.addEventListener('touchend', clearLook, { passive: false });
-          cameraPad.addEventListener('touchcancel', clearLook, { passive: false });
-        }
-
         const stickZone = document.getElementById('mobile-stick-zone');
         const stickKnob = document.getElementById('mobile-stick-knob');
+        if (!stickZone || !stickKnob) return;
+
         let stickId = null;
         const maxRadius = 38;
 
@@ -875,10 +756,12 @@
         const bindTap = (id, fn) => {
           const el = document.getElementById(id);
           if (!el) return;
-          el.addEventListener('touchstart', (e) => {
-            e.preventDefault();
+          const run = (e) => {
+            if (e) e.preventDefault();
             if (this.state === 'PLAYING') fn();
-          }, { passive: false });
+          };
+          el.addEventListener('touchstart', run, { passive: false });
+          el.addEventListener('click', run);
         };
 
         bindTap('m-btn-light', () => this.tryAttack('light'));
@@ -894,11 +777,14 @@
             this.keys['KeyF'] = true;
           }, { passive: false });
           const releaseGuard = (e) => {
-            e.preventDefault();
+            if (e) e.preventDefault();
             this.keys['KeyF'] = false;
           };
           guardBtn.addEventListener('touchend', releaseGuard, { passive: false });
           guardBtn.addEventListener('touchcancel', releaseGuard, { passive: false });
+          guardBtn.addEventListener('mousedown', () => { this.keys['KeyF'] = true; });
+          guardBtn.addEventListener('mouseup', () => { this.keys['KeyF'] = false; });
+          guardBtn.addEventListener('mouseleave', () => { this.keys['KeyF'] = false; });
         }
       },
 
@@ -907,7 +793,6 @@
           this.camera.aspect = window.innerWidth / window.innerHeight;
           this.camera.updateProjectionMatrix();
           this.renderer.setSize(window.innerWidth, window.innerHeight);
-          if (this._syncMobileVisibility) this._syncMobileVisibility();
         });
 
         window.addEventListener('keydown', (e) => {
@@ -954,18 +839,15 @@
 
         if (window.Anime && window.Anime.playOpening) {
           this.state = 'CUTSCENE';
-          if (this._syncMobileVisibility) this._syncMobileVisibility();
           document.body.classList.add('cutscene');
           window.Anime.playOpening(this, () => {
             document.body.classList.remove('cutscene');
             this.state = 'PLAYING';
             this.ui.hud.classList.add('visible');
-            if (this._syncMobileVisibility) this._syncMobileVisibility();
           });
         } else {
           this.state = 'PLAYING';
           this.ui.hud.classList.add('visible');
-          if (this._syncMobileVisibility) this._syncMobileVisibility();
         }
       },
 
@@ -977,7 +859,6 @@
           this.ui.centerBanner.classList.remove('visible');
           document.body.classList.remove('cutscene');
           this.state = 'TITLE';
-          if (this._syncMobileVisibility) this._syncMobileVisibility();
           this.stageIndex = 0;
           this.defeatedBoss6 = false;
           this.loadStage(0);
@@ -988,7 +869,6 @@
 
       loadStage(index) {
         this.stageIndex = index;
-        // 既存クリア
         while (this.scene.children.length > 0) {
           this.scene.remove(this.scene.children[0]);
         }
@@ -1009,14 +889,12 @@
         this.ui.stageNum.textContent = `STAGE ${index}`;
         this.ui.stageName.textContent = stageNames[index] || '未知の領域';
 
-        // ステージ生成（stage.js）
         if (window.StageBuilder && window.StageBuilder.build) {
           const built = window.StageBuilder.build(this.scene, index);
           this.stageGroup = built.group;
           this.doorMesh = built.door || null;
           this.bubbleSpirit = built.bubbleSpirit || null;
         } else {
-          // 仮の床とライト（他ファイル未作成時でも表示可能にする）
           const floor = new THREE.Mesh(
             new THREE.PlaneGeometry(300, 300),
             new THREE.MeshStandardMaterial({ color: 0x222228, roughness: 0.9 })
@@ -1031,13 +909,11 @@
           this.scene.fog = new THREE.FogExp2(0x0b0b12, 0.008);
         }
 
-        // 主人公生成（chara.js）
         if (window.Chara && window.Chara.createPlayer) {
           this.player = window.Chara.createPlayer(this.scene);
           this.player.mesh.position.set(0, 0, 28);
         }
 
-        // ボス生成（boss1.js 〜 boss6.js）
         const bossFactory = window[`Boss${index}`];
         if (index >= 1 && index <= 6 && bossFactory && bossFactory.create) {
           this.currentBoss = bossFactory.create(this.scene);
@@ -1069,7 +945,6 @@
         const dist = this.player.mesh.position.distanceTo(this.doorMesh.position);
         if (dist < 10) {
           if (this.stageIndex === 0 && this.defeatedBoss6) {
-            // 水泡の精を殺さずに扉を開ける → 調和の終焉エンド
             this.triggerEnding('MERCY');
           } else {
             this.fade(1, 600, () => {
@@ -1087,7 +962,6 @@
 
         if (this.stageIndex === 6) {
           this.defeatedBoss6 = true;
-          // 絶望の神討伐後は最初の水泡の精の祭壇へ戻る
           setTimeout(() => {
             this.fade(1, 900, () => {
               this.loadStage(0);
@@ -1100,7 +974,6 @@
 
       onPlayerDeath() {
         this.state = 'DEAD';
-        if (this._syncMobileVisibility) this._syncMobileVisibility();
         this.showBanner('died', 'YOU DIED', '絶望に飲まれた', 3600);
         setTimeout(() => {
           this.fade(1, 900, () => {
@@ -1108,7 +981,6 @@
             if (this.player) this.player.reset();
             this.updatePlayerHUD();
             this.state = 'PLAYING';
-            if (this._syncMobileVisibility) this._syncMobileVisibility();
             this.fade(0, 900);
           });
         }, 3800);
@@ -1116,7 +988,6 @@
 
       triggerEnding(type) {
         this.state = 'ENDING';
-        if (this._syncMobileVisibility) this._syncMobileVisibility();
         document.body.classList.add('cutscene');
         this.ui.hud.classList.remove('visible');
         if (window.Anime && window.Anime.playEnding) {
@@ -1176,22 +1047,8 @@
       },
 
       updateCamera(dt) {
-        if (this.state === 'TITLE') {
-          this.titleAngle += dt * 0.14;
-          this.camera.position.set(Math.sin(this.titleAngle) * 32, 14, Math.cos(this.titleAngle) * 32);
-          this.camera.lookAt(0, 3, 0);
-          return;
-        }
-        if (this.state === 'PLAYING' && this.player) {
-          const p = this.player.mesh.position;
-          const radius = 17.5;
-          const horiz = Math.cos(this.cameraPitch) * radius;
-          const camX = p.x + Math.sin(this.cameraYaw) * horiz;
-          const camY = p.y + 2.2 + Math.sin(this.cameraPitch) * radius;
-          const camZ = p.z + Math.cos(this.cameraYaw) * horiz;
-          const targetCam = new THREE.Vector3(camX, camY, camZ);
-          this.camera.position.lerp(targetCam, 0.12);
-          this.camera.lookAt(p.x, p.y + 2.2, p.z);
+        if (window.CameraCtrl && window.CameraCtrl.update) {
+          window.CameraCtrl.update(this, dt);
         }
       },
 
